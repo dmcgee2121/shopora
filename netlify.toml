@@ -12,3 +12,15 @@ SECRETS_SCAN_OMIT_KEYS = "SUPABASE_URL"
 from = "/*"
 to = "/index.html"
 status = 200
+
+# Always re-check the service worker and manifest so phones pick up new versions quickly.
+[[headers]]
+for = "/sw.js"
+[headers.values]
+Cache-Control = "no-cache"
+
+[[headers]]
+for = "/manifest.webmanifest"
+[headers.values]
+Content-Type = "application/manifest+json"
+Cache-Control = "no-cache"

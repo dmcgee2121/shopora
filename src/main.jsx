@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import AppErrorBoundary from './components/AppErrorBoundary';
+import registerServiceWorker from './registerServiceWorker';
 import './styles/global.css';
 import './styles/admin.css';
 
@@ -12,3 +13,5 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     </AppErrorBoundary>
   </React.StrictMode>,
 );
+
+registerServiceWorker();

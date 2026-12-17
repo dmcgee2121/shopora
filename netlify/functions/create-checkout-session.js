@@ -23,6 +23,64 @@ function buildLineItemDescription(item) {
   return parts.length ? parts.join(' | ') : undefined;
 }
 
+
+const FREE_SHIPPING_THRESHOLD = 75;
+const FLAT_SHIPPING_RATE = 7.95;
+const TAX_RATE = 0.08;
+
+function roundMoney(value) {
+  return Math.round(value * 100) / 100;
+}
+
+// Prices sent by the browser cannot be trusted, so every line is re-priced
+// from the products table before Stripe is asked to charge anything.
+async function repriceOrder(supabase, order, orderItems) {
+  if (!orderItems.length) {
+    throw new Error('The order has no billable items.');
+  }
+
+  const productIds = [...new Set(orderItems.map((item) => item.product_id).filter(Boolean))];
+  if (productIds.length !== new Set(orderItems.map((item) => item.product_id)).size) {
+    throw new Error('Some items in this order are no longer available. Please review your cart.');
+  }
+
+  const { data: products, error } = await supabase
+    .from('products')
+    .select('id, name, price, sale_price, is_sale')
+    .in('id', productIds);
+
+  if (error) {
+    throw new Error('Unable to verify product prices right now.');
+  }
+
+  const productsById = new Map((products ?? []).map((product) => [product.id, product]));
+  const pricedItems = orderItems.map((item) => {
+    const product = productsById.get(item.product_id);
+    const price = Number(product?.price);
+    if (!product || !Number.isFinite(price) || price <= 0) {
+      throw new Error('Some items in this order are no longer available. Please review your cart.');
+    }
+    const salePrice = Number(product.sale_price);
+    const unitPrice =
+      product.is_sale && Number.isFinite(salePrice) && salePrice > 0 && salePrice < price ? salePrice : price;
+    const quantity = Math.min(99, Math.max(1, Math.floor(Number(item.quantity ?? 1)) || 1));
+    return {
+      ...item,
+      product_name: product.name || item.product_name,
+      quantity,
+      unit_price: roundMoney(unitPrice),
+      line_total: roundMoney(unitPrice * quantity),
+    };
+  });
+
+  const subtotal = roundMoney(pricedItems.reduce((sum, item) => sum + item.line_total, 0));
+  const shipping = subtotal > FREE_SHIPPING_THRESHOLD ? 0 : FLAT_SHIPPING_RATE;
+  const tax = roundMoney(subtotal * TAX_RATE);
+  const total = roundMoney(subtotal + shipping + tax);
+
+  return { pricedItems, totals: { subtotal, shipping, tax, total } };
+}
+
 function buildStripeLineItems(order, orderItems) {
   const lineItems = [];
   const currency = normalizeCurrency(order.currency);
@@ -158,7 +216,18 @@ export async function handler(event) {
         return jsonResponse(500, { error: 'Unable to load order items for Stripe Checkout.' });
       }
 
-      const lineItems = buildStripeLineItems(order, Array.isArray(orderItems) ? orderItems : []);
+      const { pricedItems, totals } = await repriceOrder(supabase, order, Array.isArray(orderItems) ? orderItems : []);
+
+      // Save the verified prices so the stored order matches what the shopper is charged.
+      for (const item of pricedItems) {
+        await supabase
+          .from('order_items')
+          .update({ quantity: item.quantity, unit_price: item.unit_price, line_total: item.line_total })
+          .eq('id', item.id);
+      }
+      await supabase.from('orders').update(totals).eq('id', order.id);
+
+      const lineItems = buildStripeLineItems({ ...order, ...totals }, pricedItems);
       const siteUrl = getSiteUrl(event);
 
       session = await stripe.checkout.sessions.create({

@@ -76,6 +76,20 @@ drop policy if exists "Admins can read all profiles" on public.profiles;
 create policy "Admins can read all profiles"
 on public.profiles for select to authenticated using (public.is_admin());
 
--- 4) To make YOURSELF the first admin, sign up on the site, then run this once
+-- 4) Let admins edit their own name, phone and address too.
+--    The old rule only allowed saving a profile whose role is 'customer', so an admin's
+--    own profile edits were refused. Nobody can change the role column from the site
+--    anyway (only name, email, phone and address columns are granted for updates).
+drop policy if exists "Profiles can update own profile" on public.profiles;
+create policy "Profiles can update own profile"
+on public.profiles for update to authenticated
+using ((select auth.uid()) = id)
+with check ((select auth.uid()) = id);
+
+-- Re-state the column rule so this stays true even if schema.sql was only partly run.
+revoke update on public.profiles from authenticated;
+grant update (first_name, last_name, email, phone, default_shipping_address) on public.profiles to authenticated;
+
+-- 5) To make YOURSELF the first admin, sign up on the site, then run this once
 --    (replace the email). Customers can never do this themselves.
 -- update public.profiles set role = 'admin' where email = 'you@example.com';

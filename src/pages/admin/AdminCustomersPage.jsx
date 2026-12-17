@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
-import { useAuth } from '../../context/AuthContext';
+import { useAdminCustomers } from '../../hooks/useAdminCustomers';
 import { useOrders } from '../../context/OrdersContext';
 import { idsMatch, normalizeId } from '../../utils/idUtils';
 
@@ -348,7 +348,7 @@ function CustomerSpotlightCard({ customer, onFocusCustomer }) {
 }
 
 export default function AdminCustomersPage() {
-  const { users } = useAuth();
+  const { customers: users, customersSource, isCustomersLoading, customersError } = useAdminCustomers();
   const { orders } = useOrders();
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -531,6 +531,20 @@ export default function AdminCustomersPage() {
           </>
         )}
       />
+
+      <p className="admin-catalog-helper">
+        {customersSource === 'supabase'
+          ? isCustomersLoading
+            ? 'Loading live customers from Supabase...'
+            : 'Showing live customer accounts from Supabase.'
+          : 'Showing accounts saved in this browser (demo admin). Sign in with a Supabase admin account to see live customers.'}
+      </p>
+
+      {customersError ? (
+        <div className="admin-catalog-error" role="alert">
+          {customersError}
+        </div>
+      ) : null}
 
       <section className="admin-owner-workbench-panel admin-customers-command-center">
         <div className="admin-owner-workbench-main">
@@ -897,7 +911,7 @@ export default function AdminCustomersPage() {
         ) : (
           <div className="admin-empty-state">
             <h2>No customer records yet.</h2>
-            <p>Customer accounts appear here after sign-up, saved-item activity, or completed orders in this environment.</p>
+            <p>{isCustomersLoading ? 'Loading customers...' : 'Customer accounts appear here after people sign up.'}</p>
             <div className="admin-empty-state-actions">
               <Link to="/admin/orders" className="btn btn-ghost">
                 Review orders

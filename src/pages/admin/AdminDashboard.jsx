@@ -4,6 +4,7 @@ import ShopOraImage from '../../components/ShopOraImage';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import { useAuth } from '../../context/AuthContext';
 import { useOrders } from '../../context/OrdersContext';
+import { useAdminCustomers } from '../../hooks/useAdminCustomers';
 import { useProductCatalog } from '../../context/ProductCatalogContext';
 import {
   getCatalogAttentionProducts,
@@ -316,7 +317,8 @@ function CollapsibleAdminSection({ title, description, children, defaultOpen = f
 }
 
 export default function AdminDashboard() {
-  const { users, currentUser } = useAuth();
+  const { currentUser } = useAuth();
+  const { customers: users } = useAdminCustomers();
   const { orders, ordersSource, isOrdersLoading } = useOrders();
   const { products } = useProductCatalog();
   const orderSourceNote =

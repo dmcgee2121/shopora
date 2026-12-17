@@ -575,3 +575,29 @@ export async function getSupabaseOrderByStripeCheckoutSessionId(sessionId) {
     throw new Error(getFriendlyOrdersError(error, 'Unable to load that order right now.'));
   }
 }
+
+export async function updateSupabaseAdminOrderStatus(orderId, status) {
+  const cleanOrderId = normalizeId(orderId);
+  const cleanStatus = typeof status === 'string' ? status.trim().toLowerCase() : '';
+  if (!cleanOrderId || !cleanStatus) {
+    throw new Error('A valid order and status are required.');
+  }
+
+  const client = ensureSupabaseOrdersReady();
+  const { data, error } = await client.rpc('admin_update_order_status', {
+    target_order_id: cleanOrderId,
+    new_status: cleanStatus,
+  });
+
+  if (error) {
+    const message = getCleanErrorMessage(error, 'Unable to update that order right now.');
+    if (message.toLowerCase().includes('admin_update_order_status')) {
+      throw new Error(
+        'Order status updates need the latest Supabase setup. Run supabase/migrations/2026-12-17_admin_live_data_and_inventory.sql.',
+      );
+    }
+    throw new Error(getFriendlyOrdersError(error, 'Unable to update that order right now.'));
+  }
+
+  return normalizeOrder(data, Array.isArray(data?.items) ? data.items : []);
+}

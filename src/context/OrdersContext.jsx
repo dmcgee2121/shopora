@@ -7,6 +7,7 @@ import {
   getSupabaseCustomerOrderHistory,
   getSupabaseOrderById,
   getSupabaseOrderByStripeCheckoutSessionId,
+  updateSupabaseAdminOrderStatus,
 } from '../services/supabaseOrdersService';
 import { normalizeOrderItems } from '../utils/orderItemUtils';
 import { idsMatch, normalizeId } from '../utils/idUtils';
@@ -172,6 +173,7 @@ export function OrdersProvider({ children }) {
   const [ordersSource, setOrdersSource] = useState('local');
   const [isOrdersLoading, setIsOrdersLoading] = useState(Boolean(isSupabaseConfigured));
   const [ordersError, setOrdersError] = useState('');
+  const [orderStatusError, setOrderStatusError] = useState('');
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -416,9 +418,43 @@ export function OrdersProvider({ children }) {
     [currentUser?.id, currentUser?.role, isOrdersLoading, orders, ordersSource],
   );
 
+  const updateSupabaseOrderStatus = useCallback(async (orderId, status) => {
+    setOrderStatusError('');
+    let previousOrder = null;
+    setOrders((current) =>
+      current.map((order) => {
+        if (!idsMatch(order.id, orderId)) return order;
+        previousOrder = order;
+        return { ...order, status, updatedAt: new Date().toISOString() };
+      }),
+    );
+
+    try {
+      const savedOrder = await updateSupabaseAdminOrderStatus(orderId, status);
+      if (mountedRef.current) {
+        setOrders((current) => current.map((order) => (idsMatch(order.id, savedOrder.id) ? savedOrder : order)));
+      }
+      return savedOrder;
+    } catch (error) {
+      console.warn('ShopOra could not update a Supabase order status.', error);
+      if (mountedRef.current) {
+        if (previousOrder) {
+          setOrders((current) => current.map((order) => (idsMatch(order.id, orderId) ? previousOrder : order)));
+        }
+        setOrderStatusError(error instanceof Error ? error.message : 'Unable to update that order right now.');
+      }
+      return null;
+    }
+  }, []);
+
   const updateOrderStatus = useCallback(
     (orderId, status) => {
-      if (ordersSource !== 'local' || !VALID_STATUSES.includes(status)) return null;
+      if (!VALID_STATUSES.includes(status)) return null;
+      if (ordersSource === 'supabase') {
+        if (currentUser?.role !== 'admin') return null;
+        return updateSupabaseOrderStatus(orderId, status);
+      }
+      if (ordersSource !== 'local') return null;
 
       let updatedOrder = null;
       setOrders((current) => {
@@ -437,7 +473,7 @@ export function OrdersProvider({ children }) {
 
       return updatedOrder;
     },
-    [ordersSource],
+    [currentUser?.role, ordersSource, updateSupabaseOrderStatus],
   );
 
   const cancelOrder = useCallback(
@@ -478,6 +514,7 @@ export function OrdersProvider({ children }) {
       ordersSource,
       isOrdersLoading,
       ordersError,
+      orderStatusError,
       createOrder,
       getOrdersByUser,
       getOrderById,
@@ -492,6 +529,7 @@ export function OrdersProvider({ children }) {
       ordersSource,
       isOrdersLoading,
       ordersError,
+      orderStatusError,
       createOrder,
       getOrdersByUser,
       getOrderById,

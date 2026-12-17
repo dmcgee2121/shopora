@@ -82,6 +82,20 @@ async function updateOrderPaymentState(supabase, order, updates) {
   return { ...order, ...payload };
 }
 
+async function deductInventoryIfPaid(supabase, order) {
+  const paymentStatus = typeof order?.payment_status === 'string' ? order.payment_status.toLowerCase() : '';
+  if (!order?.id || paymentStatus !== 'paid') {
+    return;
+  }
+
+  // Runs once per order: the database function skips orders whose stock was already lowered.
+  const { error } = await supabase.rpc('deduct_inventory_for_paid_order', { target_order_id: order.id });
+  if (error) {
+    // Do not fail the webhook (Stripe would retry the payment update); log it so stock can be fixed by hand.
+    console.warn('ShopOra could not lower stock for a paid order.', order.id, error);
+  }
+}
+
 function extractIdsFromEventObject(eventType, object) {
   const metadata = object?.metadata ?? {};
   const orderId =
@@ -202,6 +216,8 @@ export async function handler(event) {
       default:
         break;
     }
+
+    await deductInventoryIfPaid(supabase, resolvedOrder);
 
     return jsonResponse(200, {
       received: true,

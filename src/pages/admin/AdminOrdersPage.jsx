@@ -297,7 +297,7 @@ function OrderQueueCard({ order, attention, onOpen }) {
 }
 
 export default function AdminOrdersPage() {
-  const { orders, ordersSource, updateOrderStatus, isOrdersLoading, ordersError } = useOrders();
+  const { orders, ordersSource, updateOrderStatus, isOrdersLoading, ordersError, orderStatusError } = useOrders();
   const { currentUser } = useAuth();
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [query, setQuery] = useState('');
@@ -306,10 +306,10 @@ export default function AdminOrdersPage() {
   const orderSourceNote =
     currentUser?.role === 'admin'
       ? ordersSource === 'supabase'
-        ? 'Live Supabase orders are visible here, but status updates remain read-only in this release.'
+        ? 'Showing live orders from Supabase. Status changes are saved to the database.'
         : 'This view is reading local demo orders in this mode. Status changes stay local-only.'
       : '';
-  const canUpdateOrderStatus = ordersSource === 'local';
+  const canUpdateOrderStatus = ordersSource === 'local' || (ordersSource === 'supabase' && currentUser?.role === 'admin');
 
   const ordered = useMemo(
     () => [...orders].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
@@ -601,6 +601,12 @@ export default function AdminOrdersPage() {
           </div>
         ) : null}
 
+        {orderStatusError ? (
+          <div className="admin-catalog-error" role="alert">
+            {orderStatusError}
+          </div>
+        ) : null}
+
         {shouldShowLoadingState ? (
           <div className="admin-empty-state" aria-live="polite">
             <h2>Loading orders...</h2>
@@ -880,7 +886,7 @@ export default function AdminOrdersPage() {
                 <p className="admin-order-source-label">{getOrderSourceLabel(ordersSource)}</p>
                 <p className="admin-status-subtext">
                   {ordersSource === 'supabase'
-                    ? 'Live Supabase orders are visible here. Status updates remain read-only until backend support is added.'
+                    ? 'Live Supabase order. Status changes are saved to the database.'
                     : 'Local demo orders can be updated in browser storage only. This does not affect a live order system.'}
                 </p>
               </section>

@@ -109,7 +109,20 @@ function createLocalProduct(product) {
   });
 }
 
+const ADMIN_ONLY_MESSAGE =
+  'Only admin accounts can change products. Sign in with an account that has the admin role in Supabase.';
+
+function isPermissionError(error) {
+  const code = error?.code ?? '';
+  const message = String(error?.message ?? '').toLowerCase();
+  return code === '42501' || message.includes('row-level security') || message.includes('permission denied');
+}
+
 function createMutationError(error) {
+  if (isPermissionError(error)) {
+    return new Error(ADMIN_ONLY_MESSAGE);
+  }
+
   return new Error(
     getCleanErrorMessage(
       error,
@@ -358,8 +371,14 @@ export function ProductCatalogProvider({ children }) {
         const nextProduct = createLocalProduct({ ...currentProduct, ...updates, id: currentProduct.id });
         const { product: productPayload } = productToSupabasePayload(nextProduct, nextProduct.id);
 
-        const { error: updateError } = await supabase.from('products').update(productPayload).eq('id', currentProduct.id);
+        const { data: updatedRows, error: updateError } = await supabase
+          .from('products')
+          .update(productPayload)
+          .eq('id', currentProduct.id)
+          .select('id');
         if (updateError) throw updateError;
+        // Row-level security silently skips rows a non-admin may not change, so an empty result means "not allowed".
+        if (!updatedRows?.length) throw new Error(ADMIN_ONLY_MESSAGE);
 
         const { error: deleteImagesError } = await supabase
           .from('product_images')
@@ -395,8 +414,13 @@ export function ProductCatalogProvider({ children }) {
           return true;
         }
 
-        const { error } = await supabase.from('products').delete().eq('id', normalizeId(id));
+        const { data: deletedRows, error } = await supabase
+          .from('products')
+          .delete()
+          .eq('id', normalizeId(id))
+          .select('id');
         if (error) throw error;
+        if (!deletedRows?.length) throw new Error(ADMIN_ONLY_MESSAGE);
 
         await refreshProducts();
         return true;
